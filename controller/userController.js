@@ -167,6 +167,9 @@ const sendRegistrationOtp = async (userId) => {
       "template",
       "verify_register_email.hbs",
     );
+    if (!fs.existsSync(templatePath)) {
+      throw new Error(`Template not found: ${templatePath}`);
+    }
     const source = fs.readFileSync(templatePath, "utf8");
     const template = handlebars.compile(source);
 
@@ -840,7 +843,7 @@ exports.userRegister = async (req, res) => {
         message: "User registered successfully",
         data: newUser,
       });
-      sendRegistrationEmails({
+      await sendRegistrationEmails({
         userId: newUserId,
         subject: "New Registration",
         title: "new",
@@ -853,7 +856,7 @@ exports.userRegister = async (req, res) => {
           console.log("Mail send failed:", mailError.message);
         });
 
-      sendRegistrationOtp(newUserId).catch((otpError) => {
+      await sendRegistrationOtp(newUserId).catch((otpError) => {
         console.log("Registration OTP send failed:", otpError.message);
       });
 
@@ -1651,10 +1654,17 @@ exports.verifyRegistrationEmailLink = async (req, res) => {
     result = await confirmRegistrationOtp(email, otp);
   } catch (err) {
     console.error("[Mail] Email verification link failed:", err.message);
-    result = { status: "error", message: "Something went wrong. Please try again." };
+    result = {
+      status: "error",
+      message: "Something went wrong. Please try again.",
+    };
   }
   const success = result.status === "success";
-  const templatePath = path.join(__dirname, "template", "verify_email_result.hbs");
+  const templatePath = path.join(
+    __dirname,
+    "template",
+    "verify_email_result.hbs",
+  );
   const template = handlebars.compile(fs.readFileSync(templatePath, "utf8"));
   res.status(success ? 200 : 400).send(
     template({
@@ -1907,7 +1917,9 @@ exports.changePassword = async (req, res) => {
 // One email can have several accounts, so forgot-password reads/writes all of them.
 const activeEmailFilter = (mail) => ({
   email: new RegExp(
-    `^${String(mail).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+    `^${String(mail)
+      .trim()
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
     "i",
   ),
   isActive: true,
@@ -1917,7 +1929,10 @@ exports.forgotChangePassword = async (req, res) => {
   try {
     const { mail, newPassword } = req.body;
     if (!mail || !newPassword)
-      return res.json({ status: "error", message: "Email and new password are required" });
+      return res.json({
+        status: "error",
+        message: "Email and new password are required",
+      });
     const user = await userModel.findOne(activeEmailFilter(mail));
     if (!user)
       return res.json({ status: "error", message: "User does not exist" });
@@ -2036,7 +2051,8 @@ exports.verifyOtp = async (req, res) => {
     // Check OTP match (compare as strings: old records stored it as a string)
     const otpStr = String(otp).trim();
     const user = users.find(
-      (u) => u.details?.resetOtp != null && String(u.details.resetOtp) === otpStr,
+      (u) =>
+        u.details?.resetOtp != null && String(u.details.resetOtp) === otpStr,
     );
     if (!user) {
       return res.send({
@@ -2260,138 +2276,141 @@ exports.welcome_email = async (req, res) => {
 };
 
 const sendRegistrationEmails = async ({ userId, subject, message, title }) => {
-    const getUserAddress = await userModel.findOne(
-      { userId },
-      {
-        "address.state": 1,
-        "address.district": 1,
-        "address.city": 1,
-        email: 1,
-        name: 1,
-        password: 1,
-        mobileNumber: 1,
-        _id: 0,
-      },
+  const getUserAddress = await userModel.findOne(
+    { userId },
+    {
+      "address.state": 1,
+      "address.district": 1,
+      "address.city": 1,
+      email: 1,
+      name: 1,
+      password: 1,
+      mobileNumber: 1,
+      _id: 0,
+    },
+  );
+
+  if (!getUserAddress) {
+    return { status: "error", message: "user not found" };
+  }
+  const state = getUserAddress?.address?.state;
+  const getAllAdmins = await userModel.find(
+    {
+      userType: "admin",
+      "address.state": state,
+    },
+    { email: 1, _id: 0 },
+  );
+
+  const getSuperAdmins = await userModel.find(
+    { userType: "superAdmin" },
+    { email: 1, _id: 0 },
+  );
+
+  const allMailIds = [
+    ...new Set([
+      ...getAllAdmins.map((u) => u.email),
+      ...getSuperAdmins.map((u) => u.email),
+    ]),
+  ];
+  const appImage = await appLogoModel.find(
+    {},
+    //  { userId:req.user.userId } ,
+  );
+  const appLogourls = appImage.map((img) => img.appLogo);
+  const renderTemplate = (templateName, data) => {
+    const templatePath = path.join(
+      __dirname,
+      "template",
+      `${templateName}.hbs`,
     );
 
-    if (!getUserAddress) {
-      return { status: "error", message: "user not found" };
+    if (!fs.existsSync(templatePath)) {
+      throw new Error(`Template not found: ${templatePath}`);
     }
-    const { state } = getUserAddress.address;
-    const getAllAdmins = await userModel.find(
-      {
-        userType: "admin",
-        "address.state": state,
-      },
-      { email: 1, _id: 0 },
-    );
-
-    const getSuperAdmins = await userModel.find(
-      { userType: "superAdmin" },
-      { email: 1, _id: 0 },
-    );
-
-    const allMailIds = [
-      ...new Set([
-        ...getAllAdmins.map((u) => u.email),
-        ...getSuperAdmins.map((u) => u.email),
-      ]),
-    ];
-    const appImage = await appLogoModel.find(
-      {},
-      //  { userId:req.user.userId } ,
-    );
-    const appLogourls = appImage.map((img) => img.appLogo);
-    const renderTemplate = (templateName, data) => {
-      const templatePath = path.join(
-        __dirname,
-        "template",
-        `${templateName}.hbs`,
-      );
-
-      if (!fs.existsSync(templatePath)) {
-        throw new Error(`Template not found: ${templatePath}`);
-      }
-      const source = fs.readFileSync(templatePath, "utf8");
-      return handlebars.compile(source)(data);
-    };
-    console.log(getUserAddress.name);
-    const welcomeContent = await getNotificationContent("welcome_user", {
+    const source = fs.readFileSync(templatePath, "utf8");
+    return handlebars.compile(source)(data);
+  };
+  console.log(getUserAddress.name);
+  const welcomeContent = await getNotificationContent("welcome_user", {
+    emailSubject: subject,
+    title: "Welcome 🎉",
+    message:
+      "We're excited to have you on board! Below are your login credentials:",
+    whatsappVariables: ["name"],
+  });
+  const adminContent = await getNotificationContent(
+    "admin_notification_new_user",
+    {
       emailSubject: subject,
-      title: "Welcome 🎉",
+      title: "🎉 New User Registered",
       message:
-        "We're excited to have you on board! Below are your login credentials:",
+        "A new user has successfully registered in the system. Here are the details:",
       whatsappVariables: ["name"],
-    });
-    const adminContent = await getNotificationContent(
-      "admin_notification_new_user",
-      {
-        emailSubject: subject,
-        title: "🎉 New User Registered",
-        message:
-          "A new user has successfully registered in the system. Here are the details:",
-        whatsappVariables: ["name"],
-      },
-    );
-    const htmlContent = renderTemplate("welcome_user", {
-      username: getUserAddress.name,
-      password: getUserAddress.password,
-      logoUrl: appLogourls[0],
-      loginUrl: `${process.env.base_url}/lyd/user/login_user`,
-      year: new Date().getFullYear(),
-      title: welcomeContent.title,
-      message: welcomeContent.message,
-    });
-    const htmlContent1 = renderTemplate("admin_notification", {
-      userId: userId,
-      name: getUserAddress.name,
-      mobile: getUserAddress.mobileNumber,
-      email: getUserAddress.email,
-      logoUrl: appLogourls[0],
-      loginUrl: `${process.env.base_url}/lyd/user/login_user`,
-      registeredOn: new Date().toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "long",
-        year: "numeric",
-      }),
-      year: new Date().getFullYear(),
-      title: adminContent.title,
-      message: adminContent.message,
-    });
-    //  const transporter = nodemailer.createTransport({
-    // service: "gmail",
-    // auth: {
-    //     user: `${process.env.nodemail_username}`,
-    //     pass: `${process.env.nodemail_password}`,
-    //   }
-    // });
-    const adminEmailList = allMailIds.filter(Boolean).join(",");
+    },
+  );
+  const htmlContent = renderTemplate("welcome_user", {
+    username: getUserAddress.name,
+    password: getUserAddress.password,
+    logoUrl: appLogourls[0],
+    loginUrl: `${process.env.base_url}/lyd/user/login_user`,
+    year: new Date().getFullYear(),
+    title: welcomeContent.title,
+    message: welcomeContent.message,
+  });
+  const htmlContent1 = renderTemplate("admin_notification", {
+    userId: userId,
+    name: getUserAddress.name,
+    mobile: getUserAddress.mobileNumber,
+    email: getUserAddress.email,
+    logoUrl: appLogourls[0],
+    loginUrl: `${process.env.base_url}/lyd/user/login_user`,
+    registeredOn: new Date().toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+    }),
+    year: new Date().getFullYear(),
+    title: adminContent.title,
+    message: adminContent.message,
+  });
+  //  const transporter = nodemailer.createTransport({
+  // service: "gmail",
+  // auth: {
+  //     user: `${process.env.nodemail_username}`,
+  //     pass: `${process.env.nodemail_password}`,
+  //   }
+  // });
+  const adminEmailList = allMailIds.filter(Boolean).join(",");
+  console.log(
+    `[sendRegistrationEmails] state="${state}" admins=${getAllAdmins.length} superAdmins=${getSuperAdmins.length} adminEmailList="${adminEmailList}"`,
+  );
 
-    if (adminEmailList) {
-      await sendMail({
-        from: `<${process.env.nodemail_username}>`,
-        to: adminEmailList,
-        subject: adminContent.emailSubject,
-        html: htmlContent1,
-      }).catch((err) =>
-        console.error("Admin/superAdmin notification mail failed:", err.message),
-      );
-    } else {
-      console.error(
-        `No admin/superAdmin found for state "${state}" to notify about user ${userId}`,
-      );
-    }
-
+  if (adminEmailList) {
     await sendMail({
       from: `<${process.env.nodemail_username}>`,
-      to: getUserAddress.email,
-      subject: welcomeContent.emailSubject,
-      html: htmlContent,
-    });
-    await dispatchWhatsapp(welcomeContent, getUserAddress.mobileNumber, {
-      name: getUserAddress.name,
-    });
-    return { status: "success", message: "Mail sent successfully" };
+      to: adminEmailList,
+      subject: adminContent.emailSubject,
+      html: htmlContent1,
+    }).catch((err) =>
+      console.error("Admin/superAdmin notification mail failed:", err),
+    );
+  } else {
+    console.error(
+      `No admin/superAdmin found for state "${state}" to notify about user ${userId}`,
+    );
+  }
+
+  await sendMail({
+    from: `<${process.env.nodemail_username}>`,
+    to: getUserAddress.email,
+    subject: welcomeContent.emailSubject,
+    html: htmlContent,
+  });
+  await dispatchWhatsapp(welcomeContent, getUserAddress.mobileNumber, {
+    name: getUserAddress.name,
+  });
+  return { status: "success", message: "Mail sent successfully" };
 };
 
 exports.create_email = async (req, res) => {
