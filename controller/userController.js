@@ -174,10 +174,10 @@ const sendRegistrationOtp = async (userId) => {
     const template = handlebars.compile(source);
 
     const content = await getNotificationContent("otp_registration", {
-      emailSubject: "LYD OTP Verification Mail",
+      emailSubject: "LYD Email Verification",
       title: "Welcome to LYD!",
       message:
-        "Thank you for registering with LYD. Please use the OTP below to verify your email address. This OTP is valid for 10 minutes.",
+        "Thank you for registering with LYD. Please verify your email address by clicking the button below. This link is valid for 10 minutes.",
       whatsappVariables: ["name", "otp"],
     });
 
