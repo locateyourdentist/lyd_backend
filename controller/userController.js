@@ -27,6 +27,7 @@ const { uploadToS3, deleteFromS3 } = require("../file_uploadImage");
 const userLoginModel = require("../model/loginmodel");
 const appLogoModel = require("../model/app_logo");
 const serviceModel = require("../model/serviceModel");
+const ErrorLog = require("../model/error_model");
 const {
   getNotificationContent,
   dispatchWhatsapp,
@@ -1714,15 +1715,18 @@ exports.resendRegistrationOtp = async (req, res) => {
     //   },
     // });
 
-    const templatePath = path.join(__dirname, "template", "otp_template.hbs");
+    const templatePath = path.join(
+      __dirname,
+      "template",
+      "verify_register_email.hbs",
+    );
     const source = fs.readFileSync(templatePath, "utf8");
     const template = handlebars.compile(source);
 
     const content = await getNotificationContent("otp_resend", {
-      emailSubject: "LYD OTP Verification Mail",
-      title: "Password Reset",
-      message:
-        "Use the OTP below to verify your email. This OTP is valid for 10 minutes.",
+      emailSubject: "LYD Email Verification",
+      title: "Verify Your Email",
+      message: "Please verify your email address by clicking the button below",
       whatsappVariables: ["name", "otp"],
     });
 
@@ -1730,8 +1734,10 @@ exports.resendRegistrationOtp = async (req, res) => {
       otp: otp,
       name: user.name ?? "",
       year: new Date().getFullYear(),
+      isRegister: true,
       title: content.title,
       message: content.message,
+      verification_url: `${process.env.base_url}/lyd/user/verify_email?email=${encodeURIComponent(email)}&otp=${otp}`,
     });
 
     await sendMail({
@@ -1746,7 +1752,10 @@ exports.resendRegistrationOtp = async (req, res) => {
       otp,
     });
 
-    return res.json({ status: "success", message: "OTP resent to email" });
+    return res.json({
+      status: "success",
+      message: "Verification email resent",
+    });
   } catch (err) {
     return res.status(500).json({ status: "error", message: err.message });
   }
@@ -2294,16 +2303,21 @@ const sendRegistrationEmails = async ({ userId, subject, message, title }) => {
     return { status: "error", message: "user not found" };
   }
   const state = getUserAddress?.address?.state;
-  const getAllAdmins = await userModel.find(
-    {
-      userType: "admin",
-      "address.state": state,
-    },
-    { email: 1, _id: 0 },
-  );
+  // Case/whitespace-insensitive so a differently-cased userType or address.state
+  // in the DB (e.g. "Admin", "Kerala " vs "kerala") doesn't drop a real admin.
+  const escapeRegex = (v) => String(v).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const getAllAdmins = state
+    ? await userModel.find(
+        {
+          userType: /^admin$/i,
+          "address.state": new RegExp(`^${escapeRegex(state)}$`, "i"),
+        },
+        { email: 1, _id: 0 },
+      )
+    : [];
 
   const getSuperAdmins = await userModel.find(
-    { userType: "superAdmin" },
+    { userType: /^superAdmin$/i },
     { email: 1, _id: 0 },
   );
 
@@ -2392,13 +2406,25 @@ const sendRegistrationEmails = async ({ userId, subject, message, title }) => {
       to: adminEmailList,
       subject: adminContent.emailSubject,
       html: htmlContent1,
-    }).catch((err) =>
-      console.error("Admin/superAdmin notification mail failed:", err),
-    );
+    }).catch((err) => {
+      console.error("Admin/superAdmin notification mail failed:", err);
+      ErrorLog.create({
+        message: `Admin/superAdmin notification mail failed for user ${userId}: ${err.message}`,
+        stack: err.stack,
+        method: "sendRegistrationEmails",
+        url: "/lyd/user/user_register",
+        body: { userId, adminEmailList },
+      }).catch(() => {});
+    });
   } else {
-    console.error(
-      `No admin/superAdmin found for state "${state}" to notify about user ${userId}`,
-    );
+    const message = `No admin/superAdmin found for state "${state}" to notify about user ${userId} (admins=${getAllAdmins.length}, superAdmins=${getSuperAdmins.length})`;
+    console.error(message);
+    ErrorLog.create({
+      message,
+      method: "sendRegistrationEmails",
+      url: "/lyd/user/user_register",
+      body: { userId, state },
+    }).catch(() => {});
   }
 
   await sendMail({
