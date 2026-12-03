@@ -721,13 +721,13 @@ return res.send({status:"error",message:`plan error ${error.message}`})
   function parseDate(dateString) {
     if (!dateString) return null;
 
-    // Expected format: DD-MM-YYYY
+    // Stored format: YYYY-MM-DD (see calculatePlanDates in userController.js)
     const parts = dateString.split("-");
     if (parts.length !== 3) return null;
 
-    const day = parseInt(parts[0], 10);
+    const year = parseInt(parts[0], 10);
     const month = parseInt(parts[1], 10) - 1;
-    const year = parseInt(parts[2], 10);
+    const day = parseInt(parts[2], 10);
 
     return new Date(Date.UTC(year, month, day));
   }
