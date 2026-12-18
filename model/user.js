@@ -43,9 +43,12 @@ const userSchema = new mongoose.Schema({
         enum: ['Point'],
         default: 'Point'
       },
+      // Not required: a user whose address fails to geocode should still
+      // be able to register/update. $geoNear/$geoWithin distance filters
+      // naturally skip documents with no geoLocation rather than erroring,
+      // so they just won't appear in "near me" searches until it's set.
       coordinates: {
-        type: [Number],
-        required: true
+        type: [Number]
       }
     }
   },
