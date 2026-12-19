@@ -21,7 +21,7 @@ router.post('/get_jobPlanDetails',auth,planController.getJobPlanDetails)
 router.post('/get_webinarPlanDetails',auth,planController.getWebinarPlanDetails)
 router.post('/get_postImagePlanDetails',auth,planController.getPosterImagePlanDetails)
 
-router.post('/create_userPlan',planController.createUserPlan)
+router.post('/create_userPlan',auth,planController.createUserPlan)
 router.post('/create_addOnsUserPlan',auth,planController.createAddOnsUserPlan)
 router.post('/create_JobUserPlan',auth,planController.createJobUserPlan)
 router.post('/create_WebinarUserPlan',auth,planController.createWebinarUserPlan)

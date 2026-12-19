@@ -411,12 +411,12 @@ const newPlanIdObj = await addOnsIdModel.findOneAndUpdate(
 { id1: "addOnsUserId" },{ $inc: { addOnsUserId: 1 } },{ upsert: true, new: true });
 console.log(newPlanIdObj.addOnsUserId)
 const checkPlanIdExists=await addOnsModel.findOne({addOnsPlanId:addOnsPlanId,isActive:true})
-console.log(checkPlanIdExists.details)
+if(!checkPlanIdExists){
+    return res.send({status:"error",message:"Plan not found"})
+}
 const planCreate=new addOnsUserModel({userId,addOnsPlanId,addOnsUserId:newPlanIdObj.addOnsUserId,details:checkPlanIdExists.details,addOnsPlanName:addOnsPlanName,startDate:startDate,endDate:endDate,price:price})
 const savePlan=await planCreate.save();
 //const user=await userModel.findOneAndUpdate({userId:userId},{$set:{details:details}})
-// const checkPlanIdExists=await addOnsModel.findOne({addOnsPlanId:addOnsPlanId,isActive:true})
-// console.log(checkPlanIdExists.details)
 await userModel.findOneAndUpdate(
   { userId: userId, isActive: true },
   {
@@ -430,7 +430,7 @@ await userModel.findOneAndUpdate(
   },
   { new: true }
 );
-if(!planCreate){
+if(!savePlan){
     return res.send({status:"error",message:"plan not created"})
 }
 return res.send({status:"success",data:savePlan})
@@ -462,7 +462,9 @@ const newPlanIdObj = await jobPlanIdModel.findOneAndUpdate(
 { id1: "jobPlansUserId" },{ $inc: { jobPlansUserId: 1 } },{ upsert: true, new: true });
 console.log(newPlanIdObj.jobPlansUserId)
 const checkPlanIdExists=await jobPlanModel.findOne({jobPlansId:jobPlansId,isActive:true})
-
+if(!checkPlanIdExists){
+    return res.send({status:"error",message:"Plan not found"})
+}
 const planCreate=new jobPlanUserModel({userId,jobPlansId,jobPlansUserId:newPlanIdObj.jobPlansUserId,details:checkPlanIdExists.details,jobPlansName:jobPlansName,startDate:startDate,endDate:endDate,price:price})
 const savePlan=await planCreate.save();
 //const checkPlanIdExists=await jobPlanModel.findOne({jobPlansId:jobPlansId,isActive:true})
@@ -515,11 +517,11 @@ const newPlanIdObj = await webinarPlanIdModel.findOneAndUpdate(
 { id1: "webinarPlanUserId" },{ $inc: { webinarPlanUserId: 1 } },{ upsert: true, new: true });
 console.log(newPlanIdObj.webinarPlanUserId)
 const checkPlanIdExists=await webinarPlanModel.findOne({webinarPlanId:webinarPlanId,isActive:true})
-
+if(!checkPlanIdExists){
+    return res.send({status:"error",message:"Plan not found"})
+}
 const planCreate=new webinarPlanuserModel({userId,webinarPlanUserId:newPlanIdObj.webinarPlanUserId,details:checkPlanIdExists.details,webinarUserPlansName:webinarUserPlansName,startDate:startDate,endDate:endDate,price:price})
 const savePlan=await planCreate.save();
-//const checkPlanIdExists=await webinarPlanModel.findOne({webinarPlanId:webinarPlanId,isActive:true})
-console.log(checkPlanIdExists)
 await userModel.findOneAndUpdate(
   { userId: userId, isActive: true },
   {
@@ -534,7 +536,7 @@ await userModel.findOneAndUpdate(
   { new: true }
 );
 //const user=await userModel.findOneAndUpdate({userId:userId},{$set:{details:details}})
-if(!planCreate){
+if(!savePlan){
  return res.send({status:"error",message:"plan not activated"})
 }
 return res.send({status:"success",data:savePlan})
@@ -565,14 +567,14 @@ const newPlanIdObj = await postImagesIdmodel.findOneAndUpdate(
 { id1: "postImageUserId" },{ $inc: { postImageUserId: 1 } },{ upsert: true, new: true });
 console.log(newPlanIdObj.postImageUserId)
 const checkPlanIdExists=await postImagesmodel.findOne({postImagesPlanId:postImagesPlanId,isActive:true})
-
+if(!checkPlanIdExists){
+    return res.send({status:"error",message:"Plan not found"})
+}
 const planCreate=new postImagesuserModel({userId,postImagesPlanId,details:checkPlanIdExists.details,
   // postImagesPlanUserId:newPlanIdObj.postImageUserId,
-  postImageUserId: newPlanIdObj.postImageUserId, 
+  postImageUserId: newPlanIdObj.postImageUserId,
   postPlanName,startDate,endDate,price:price})
 const savePlan=await planCreate.save();
-//const checkPlanIdExists=await postImagesmodel.findOne({postImagesPlanId:postImagesPlanId,isActive:true})
-console.log(checkPlanIdExists)
 await userModel.findOneAndUpdate(
   { userId: userId, isActive: true },
   {
@@ -588,7 +590,7 @@ await userModel.findOneAndUpdate(
 );
 //const user=await userModel.findOneAndUpdate({userId:userId},{$set:{details:details}})
 
-if(!planCreate){
+if(!savePlan){
     return res.send({status:"error",message:"plan not activated"})
 }
 return res.send({status:"success",data:savePlan})
@@ -721,13 +723,26 @@ return res.send({status:"error",message:`plan error ${error.message}`})
   function parseDate(dateString) {
     if (!dateString) return null;
 
-    // Stored format: YYYY-MM-DD (see calculatePlanDates in userController.js)
+    // Historically stored in two different formats depending on which code
+    // path wrote the plan: YYYY-MM-DD (calculatePlanDates in
+    // userController.js, used for the auto-assigned Free plan) or D-M-YYYY
+    // (the frontend's own calculatePlanDates, used for paid "Buy Now"
+    // purchases - now also writing YYYY-MM-DD going forward, but existing
+    // records may still be in the older format). Detect by which segment is
+    // 4 digits rather than assuming one or the other.
     const parts = dateString.split("-");
     if (parts.length !== 3) return null;
 
-    const year = parseInt(parts[0], 10);
-    const month = parseInt(parts[1], 10) - 1;
-    const day = parseInt(parts[2], 10);
+    let year, month, day;
+    if (parts[0].length === 4) {
+      year = parseInt(parts[0], 10);
+      month = parseInt(parts[1], 10) - 1;
+      day = parseInt(parts[2], 10);
+    } else {
+      day = parseInt(parts[0], 10);
+      month = parseInt(parts[1], 10) - 1;
+      year = parseInt(parts[2], 10);
+    }
 
     return new Date(Date.UTC(year, month, day));
   }
