@@ -798,14 +798,20 @@ exports.userRegister = async (req, res) => {
         pincode: parsedAddress.pincode || "",
       };
 
-      if (parsedAddress.latitude && parsedAddress.longitude) {
-        addressUpdate.geoLocation = {
-          type: "Point",
-          coordinates: [
-            Number(parsedAddress.longitude),
-            Number(parsedAddress.latitude),
-          ],
-        };
+      {
+        // Number(x) on a non-numeric string (e.g. the literal "NaN" a
+        // failed geocode can produce) yields NaN, which Mongoose cannot
+        // cast into the coordinates array - guard with Number.isFinite
+        // rather than a truthy check (which would also wrongly reject a
+        // genuine 0,0 coordinate).
+        const lat = Number(parsedAddress.latitude);
+        const lng = Number(parsedAddress.longitude);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          addressUpdate.geoLocation = {
+            type: "Point",
+            coordinates: [lng, lat],
+          };
+        }
       }
       const newUser = new userModel({
         userId: newUserId,
@@ -935,14 +941,20 @@ exports.userRegister = async (req, res) => {
         pincode: parsedAddress.pincode || "",
       };
 
-      if (parsedAddress.latitude && parsedAddress.longitude) {
-        addressUpdate.geoLocation = {
-          type: "Point",
-          coordinates: [
-            Number(parsedAddress.longitude),
-            Number(parsedAddress.latitude),
-          ],
-        };
+      {
+        // Number(x) on a non-numeric string (e.g. the literal "NaN" a
+        // failed geocode can produce) yields NaN, which Mongoose cannot
+        // cast into the coordinates array - guard with Number.isFinite
+        // rather than a truthy check (which would also wrongly reject a
+        // genuine 0,0 coordinate).
+        const lat = Number(parsedAddress.latitude);
+        const lng = Number(parsedAddress.longitude);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          addressUpdate.geoLocation = {
+            type: "Point",
+            coordinates: [lng, lat],
+          };
+        }
       }
       const mergedDetails = {
         ...(existingUser.details || {}),
@@ -2305,7 +2317,10 @@ const sendRegistrationEmails = async ({ userId, subject, message, title }) => {
   const state = getUserAddress?.address?.state;
   // Case/whitespace-insensitive so a differently-cased userType or address.state
   // in the DB (e.g. "Admin", "Kerala " vs "kerala") doesn't drop a real admin.
-  const escapeRegex = (v) => String(v).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapeRegex = (v) =>
+    String(v)
+      .trim()
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const getAllAdmins = state
     ? await userModel.find(
         {
